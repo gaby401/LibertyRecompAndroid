@@ -7,6 +7,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -124,7 +127,10 @@ std::array natives = {NativeEntry{"GET_PLAYER_ID"},
                       NativeEntry{"IS_NETWORK_GAME_RUNNING"},
                       NativeEntry{"NETWORK_IS_SESSION_STARTED"},
                       NativeEntry{"IS_WANTED_LEVEL_GREATER"},
-                      NativeEntry{"PRINT_HELP"}};
+                      NativeEntry{"PRINT_HELP"}, NativeEntry{"CLEAR_WANTED_LEVEL"},
+                      NativeEntry{"SET_CHAR_HEALTH"}, NativeEntry{"ADD_ARMOUR_TO_CHAR"},
+                      NativeEntry{"ADD_SCORE"}, NativeEntry{"ALTER_WANTED_LEVEL"},
+                      NativeEntry{"APPLY_WANTED_LEVEL_CHANGE_NOW"}};
 uint32_t NativeAddress(std::string_view name) {
   std::lock_guard lock(native_mutex);
   for (const auto& n : natives)
@@ -410,9 +416,86 @@ void ResetWorld() {
   program_addresses = {};
   next_poll = 0;
 }
+// Android trainer mailbox. Consume only a single allowlisted request, from the
+// existing game-thread poll hook. No arbitrary native names or addresses.
+void PollChaos(PPCContext& parent, uint8_t* base) {
+#if defined(__ANDROID__)
+  static std::mutex mailbox_mutex;
+  std::unique_lock mailbox_lock(mailbox_mutex, std::try_to_lock);
+  if (!mailbox_lock.owns_lock()) return;
+  static uint64_t next_check = 0;
+  const auto now = Now();
+  if (now < next_check) return;
+  next_check = now + 500;
+  const char* root = std::getenv("XDG_DATA_HOME");
+  if (!root || !*root) return;
+  const auto file = std::filesystem::path(root) / "chaos_request.txt";
+  const auto reply = std::filesystem::path(root) / "chaos_result.txt";
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec)) return;
+  std::string command;
+  { std::ifstream in(file); std::getline(in, command); }
+  if (!std::filesystem::remove(file, ec)) return;
+  auto finish = [&](const char* message) {
+    std::ofstream out(reply, std::ios::trunc);
+    out << message;
+    REXLOG_INFO("liberty-chaos: {} -> {}", command, message);
+  };
+  if (command != "clear_wanted" && command != "heal" && command != "armor" && command != "cash" && command != "wanted_3" && command != "wanted_6" && command != "heal_armor") {
+    finish("Unknown action"); return;
+  }
+  const auto session = CurrentSession(base);
+  if (session.episode != 0 || session.player >= 4 || !session.ped ||
+      !Span(base, session.ped, kVehicleFlags + 4)) {
+    finish("Unavailable: load GTA IV story mode"); return;
+  }
+  const auto network = Invoke(parent, base, "IS_NETWORK_GAME_RUNNING");
+  const auto online = Invoke(parent, base, "NETWORK_IS_SESSION_STARTED");
+  const auto playing = Invoke(parent, base, "IS_PLAYER_PLAYING", {session.player});
+  const auto control = Invoke(parent, base, "IS_PLAYER_CONTROL_ON", {session.player});
+  const auto mission = Invoke(parent, base, "GET_MISSION_FLAG");
+  if (!network || !online || !playing || !control || !mission ||
+      *network || *online || !*playing || !*control || *mission) {
+    finish("Unavailable: offline free roam only"); return;
+  }
+  if (command == "clear_wanted") {
+    finish(Invoke(parent, base, "CLEAR_WANTED_LEVEL", {session.player})
+        ? "Native call dispatched" : "Native unavailable");
+    return;
+  }
+  if (command == "cash") {
+    finish(Invoke(parent, base, "ADD_SCORE", {session.player, 10000}) ? "Cash call dispatched" : "Native unavailable");
+    return;
+  }
+  if (command == "wanted_3" || command == "wanted_6") {
+    if (!NativeAddress("ALTER_WANTED_LEVEL") || !NativeAddress("APPLY_WANTED_LEVEL_CHANGE_NOW")) { finish("Native unavailable"); return; }
+    const auto changed = Invoke(parent, base, "ALTER_WANTED_LEVEL", {session.player, command == "wanted_3" ? 3u : 6u});
+    finish(changed && Invoke(parent, base, "APPLY_WANTED_LEVEL_CHANGE_NOW", {session.player}) ? "Wanted level dispatched" : "Native unavailable");
+    return;
+  }
+  const auto ped = Invoke(parent, base, "GET_PLAYER_CHAR", {session.player, 0}, 1);
+  if (!ped || !*ped) { finish("Player unavailable"); return; }
+  const auto dead = Invoke(parent, base, "IS_CHAR_DEAD", {*ped});
+  if (!dead || *dead) { finish("Player unavailable"); return; }
+  if (command == "heal_armor") {
+    if (!NativeAddress("SET_CHAR_HEALTH") || !NativeAddress("ADD_ARMOUR_TO_CHAR")) { finish("Native unavailable"); return; }
+    const auto healed = Invoke(parent, base, "SET_CHAR_HEALTH", {*ped, 200});
+    finish(healed && Invoke(parent, base, "ADD_ARMOUR_TO_CHAR", {*ped, 100}) ? "Health and armor dispatched" : "Native unavailable");
+    return;
+  }
+  const auto result = command == "heal"
+      ? Invoke(parent, base, "SET_CHAR_HEALTH", {*ped, 200})
+      : Invoke(parent, base, "ADD_ARMOUR_TO_CHAR", {*ped, 100});
+  finish(result ? "Native call dispatched" : "Native unavailable");
+#endif
+}
 void Poll(PPCContext& parent, uint8_t* base) {
   if (inside_poll)
     return;
+  // Mark the native call path non-reentrant, including before the save transaction.
+  inside_poll = true;
+  PollChaos(parent, base);
+  inside_poll = false;
   const uint64_t now = Now();
   Phase phase;
   {
