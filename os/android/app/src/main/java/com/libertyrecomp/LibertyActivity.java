@@ -173,7 +173,8 @@ public class LibertyActivity extends SDLActivity {
         report.append("process PSS KiB: ").append(android.os.Debug.getPss()).append('\n');
         report.append("effective graphics arguments:").append('\n');
         for (String arg : mArguments) {
-            if (arg.startsWith("--gta4_native_texture_memory_limit_mb")
+            if (arg.startsWith("--audio_maxqframes") || arg.startsWith("--audio_low_latency")
+                    || arg.startsWith("--gta4_native_texture_memory_limit_mb")
                     || arg.startsWith("--gta4_native_max_queued_frames")
                     || arg.startsWith("--gta4_output_height_cap")
                     || arg.startsWith("--android_thermal_guard")) {
@@ -266,6 +267,12 @@ public class LibertyActivity extends SDLActivity {
     /** Conservative experimental texture and queue limits; no on-disk edits. */
     private void applyS25MemoryDefaults(List<String> arguments) {
         if (!DriverBridge.isGalaxyS25Family()) return;
+        if (arguments.stream().noneMatch(a -> a.startsWith("--audio_maxqframes"))) {
+            arguments.add("--audio_maxqframes=48");
+        }
+        if (arguments.stream().noneMatch(a -> a.startsWith("--audio_low_latency"))) {
+            arguments.add("--audio_low_latency=false");
+        }
         if (arguments.stream().noneMatch(a -> a.startsWith("--gta4_native_texture_memory_limit_mb"))) {
             arguments.add("--gta4_native_texture_memory_limit_mb=1024");
         }
