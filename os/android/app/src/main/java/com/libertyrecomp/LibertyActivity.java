@@ -61,7 +61,7 @@ public class LibertyActivity extends SDLActivity {
     private static final String SURFACE_ARGUMENT = "--android_surface=";
     private int mSurfaceWidth;
     private int mSurfaceHeight;
-    private String mDriverMode = DriverBridge.TURNIP;
+    private String mDriverMode = DriverBridge.defaultMode();
     /** driver.txt as found, for the launch report. */
     private String mDriverText;
     private File mDataRoot;
@@ -321,8 +321,10 @@ public class LibertyActivity extends SDLActivity {
                     + driver.substring(DriverBridge.CUSTOM_PREFIX.length()).trim();
         } else if (lower.equals(DriverBridge.SYSTEM)) {
             mDriverMode = DriverBridge.SYSTEM;
-        } else if (!lower.isEmpty() && !lower.equals(DriverBridge.TURNIP)) {
-            Log.w(TAG, "unknown driver.txt value \"" + driver + "\", using Turnip");
+        } else if (lower.equals(DriverBridge.TURNIP)) {
+            mDriverMode = DriverBridge.TURNIP;
+        } else if (!lower.isEmpty()) {
+            Log.w(TAG, "unknown driver.txt value \"" + driver + "\", using device default");
         }
         Log.i(TAG, "data=" + dataRoot + " resources=" + resources
                 + " args=" + mArguments.length + " driver=" + mDriverMode);
