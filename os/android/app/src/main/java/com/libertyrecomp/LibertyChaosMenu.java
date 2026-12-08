@@ -46,6 +46,52 @@ final class LibertyChaosMenu {
     }
 
     private static void show(Activity activity) {
+        new AlertDialog.Builder(activity).setTitle("Liberty Chaos — experimental")
+                .setItems(new String[]{"Restore health", "Add armor", "Clear wanted level", "Phone cheat reference"}, (dialog, which) -> {
+                    if (which == 3) showReference(activity);
+                    else queue(activity, new String[]{"heal", "armor", "clear_wanted"}[which]);
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private static void queue(Activity activity, String action) {
+        java.io.File root = activity.getExternalFilesDir(null);
+        if (root == null) root = activity.getFilesDir();
+        java.io.File request = new java.io.File(root, "chaos_request.txt");
+        java.io.File result = new java.io.File(root, "chaos_result.txt");
+        if (request.exists()) {
+            android.widget.Toast.makeText(activity, "Previous request pending", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.io.File temp = new java.io.File(root, "chaos_request.tmp");
+        try {
+            java.nio.file.Files.deleteIfExists(result.toPath());
+            java.nio.file.Files.write(temp.toPath(), action.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.move(temp.toPath(), request.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            android.widget.Toast.makeText(activity, "Requested — return to free roam", android.widget.Toast.LENGTH_SHORT).show();
+            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+            handler.postDelayed(new Runnable() {
+                int checks = 0;
+                @Override public void run() {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    if (result.isFile()) {
+                        try {
+                            String message = new String(java.nio.file.Files.readAllBytes(result.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                            if (!message.isEmpty()) {
+                                android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                        } catch (java.io.IOException ignored) {}
+                    }
+                    if (++checks < 20) handler.postDelayed(this, 250);
+                    else android.widget.Toast.makeText(activity, "No response yet — check game state", android.widget.Toast.LENGTH_LONG).show();
+                }
+            }, 250);
+        } catch (java.io.IOException e) {
+            android.widget.Toast.makeText(activity, "Cannot queue action: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static void showReference(Activity activity) {
         String[] rows = new String[LABELS.length];
         for (int i = 0; i < rows.length; i++) rows[i] = LABELS[i] + "  •  " + NUMBERS[i];
         new AlertDialog.Builder(activity)
