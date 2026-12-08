@@ -1,7 +1,7 @@
 name: Android S25 APK
 on:
   push:
-    branches: [s25-optimization]
+    branches: [s25-optimization, liberty-chaos]
   workflow_dispatch:
 permissions:
   contents: read
