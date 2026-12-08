@@ -91,7 +91,8 @@ public class LibertyActivity extends SDLActivity {
         prepareEnvironment();
         super.onCreate(savedInstanceState);
         // Offline cheat reference; never inject input into the guest runtime.
-        if (mDataRoot != null && new File(mDataRoot, "chaos_menu.txt").isFile()) {
+        if (mDataRoot != null && (getIntent().getBooleanExtra("chaos_menu", false)
+                || new File(mDataRoot, "chaos_menu.txt").isFile())) {
             LibertyChaosMenu.install(this);
         }
         // A controller-driven game sends no touch events for minutes at a time.
