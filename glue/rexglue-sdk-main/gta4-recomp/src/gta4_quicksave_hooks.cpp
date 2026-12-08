@@ -128,7 +128,9 @@ std::array natives = {NativeEntry{"GET_PLAYER_ID"},
                       NativeEntry{"NETWORK_IS_SESSION_STARTED"},
                       NativeEntry{"IS_WANTED_LEVEL_GREATER"},
                       NativeEntry{"PRINT_HELP"}, NativeEntry{"CLEAR_WANTED_LEVEL"},
-                      NativeEntry{"SET_CHAR_HEALTH"}, NativeEntry{"ADD_ARMOUR_TO_CHAR"}};
+                      NativeEntry{"SET_CHAR_HEALTH"}, NativeEntry{"ADD_ARMOUR_TO_CHAR"},
+                      NativeEntry{"ADD_SCORE"}, NativeEntry{"ALTER_WANTED_LEVEL"},
+                      NativeEntry{"APPLY_WANTED_LEVEL_CHANGE_NOW"}};
 uint32_t NativeAddress(std::string_view name) {
   std::lock_guard lock(native_mutex);
   for (const auto& n : natives)
@@ -424,7 +426,7 @@ void PollChaos(PPCContext& parent, uint8_t* base) {
   static uint64_t next_check = 0;
   const auto now = Now();
   if (now < next_check) return;
-  next_check = now + 250;
+  next_check = now + 500;
   const char* root = std::getenv("XDG_DATA_HOME");
   if (!root || !*root) return;
   const auto file = std::filesystem::path(root) / "chaos_request.txt";
@@ -439,7 +441,7 @@ void PollChaos(PPCContext& parent, uint8_t* base) {
     out << message;
     REXLOG_INFO("liberty-chaos: {} -> {}", command, message);
   };
-  if (command != "clear_wanted" && command != "heal" && command != "armor") {
+  if (command != "clear_wanted" && command != "heal" && command != "armor" && command != "cash" && command != "wanted_3" && command != "wanted_6" && command != "heal_armor") {
     finish("Unknown action"); return;
   }
   const auto session = CurrentSession(base);
@@ -461,10 +463,26 @@ void PollChaos(PPCContext& parent, uint8_t* base) {
         ? "Native call dispatched" : "Native unavailable");
     return;
   }
+  if (command == "cash") {
+    finish(Invoke(parent, base, "ADD_SCORE", {session.player, 10000}) ? "Cash call dispatched" : "Native unavailable");
+    return;
+  }
+  if (command == "wanted_3" || command == "wanted_6") {
+    if (!NativeAddress("ALTER_WANTED_LEVEL") || !NativeAddress("APPLY_WANTED_LEVEL_CHANGE_NOW")) { finish("Native unavailable"); return; }
+    const auto changed = Invoke(parent, base, "ALTER_WANTED_LEVEL", {session.player, command == "wanted_3" ? 3u : 6u});
+    finish(changed && Invoke(parent, base, "APPLY_WANTED_LEVEL_CHANGE_NOW", {session.player}) ? "Wanted level dispatched" : "Native unavailable");
+    return;
+  }
   const auto ped = Invoke(parent, base, "GET_PLAYER_CHAR", {session.player, 0}, 1);
   if (!ped || !*ped) { finish("Player unavailable"); return; }
   const auto dead = Invoke(parent, base, "IS_CHAR_DEAD", {*ped});
   if (!dead || *dead) { finish("Player unavailable"); return; }
+  if (command == "heal_armor") {
+    if (!NativeAddress("SET_CHAR_HEALTH") || !NativeAddress("ADD_ARMOUR_TO_CHAR")) { finish("Native unavailable"); return; }
+    const auto healed = Invoke(parent, base, "SET_CHAR_HEALTH", {*ped, 200});
+    finish(healed && Invoke(parent, base, "ADD_ARMOUR_TO_CHAR", {*ped, 100}) ? "Health and armor dispatched" : "Native unavailable");
+    return;
+  }
   const auto result = command == "heal"
       ? Invoke(parent, base, "SET_CHAR_HEALTH", {*ped, 200})
       : Invoke(parent, base, "ADD_ARMOUR_TO_CHAR", {*ped, 100});
