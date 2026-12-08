@@ -30,7 +30,7 @@ final class LibertyChaosMenu {
         if (activity.isFinishing()) return;
         Button button = new Button(activity);
         button.setText("MOD");
-        button.setContentDescription("Open Liberty Chaos cheat reference");
+        button.setContentDescription("Open Liberty Chaos story trainer");
         button.setTextColor(Color.WHITE);
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xCC243A56));
         button.setAlpha(0.85f);
@@ -46,11 +46,35 @@ final class LibertyChaosMenu {
     }
 
     private static void show(Activity activity) {
-        new AlertDialog.Builder(activity).setTitle("Liberty Chaos — experimental")
-                .setItems(new String[]{"Restore health", "Add armor", "Clear wanted level", "Phone cheat reference"}, (dialog, which) -> {
-                    if (which == 3) showReference(activity);
-                    else queue(activity, new String[]{"heal", "armor", "clear_wanted"}[which]);
-                }).setNegativeButton("Close", null).show();
+        new AlertDialog.Builder(activity).setTitle("LIBERTY CHAOS | Story trainer")
+                .setItems(new String[]{"Player • Health, armor, cash", "Police • Wanted level", "Weapons • Phone codes", "Vehicles • Phone codes", "World • Weather code", "All phone cheats"}, (dialog, which) -> {
+                    switch (which) {
+                        case 0: actions(activity, "Player", new String[]{"Full health + armor", "Restore health", "Add armor", "Add $10,000"}, new String[]{"heal_armor", "heal", "armor", "cash"}); break;
+                        case 1: actions(activity, "Police", new String[]{"Clear wanted level", "Set 3 stars", "Set 6 stars"}, new String[]{"clear_wanted", "wanted_3", "wanted_6"}); break;
+                        case 2: references(activity, "Weapons", 0, 4); break;
+                        case 3: references(activity, "Vehicles", 7, 16); break;
+                        case 4: references(activity, "World", 6, 7); break;
+                        default: showReference(activity);
+                    }
+                }).setNegativeButton("Resume game", null).show();
+    }
+
+    private static void actions(Activity activity, String title, String[] labels, String[] commands) {
+        new AlertDialog.Builder(activity).setTitle(title + " | Direct actions")
+                .setItems(labels, (dialog, which) -> queue(activity, commands[which]))
+                .setNegativeButton("Back", (dialog, which) -> show(activity)).show();
+    }
+
+    private static void references(Activity activity, String title, int from, int to) {
+        String[] rows = new String[to - from];
+        for (int i = from; i < to; i++) rows[i - from] = LABELS[i] + "  •  " + NUMBERS[i];
+        new AlertDialog.Builder(activity).setTitle(title + " | Manual phone codes")
+                .setItems(rows, (dialog, which) -> {
+                    int i = from + which;
+                    new AlertDialog.Builder(activity).setTitle(LABELS[i])
+                            .setMessage("Dial " + NUMBERS[i] + " on Niko's phone. Use a separate save.")
+                            .setPositiveButton("OK", null).show();
+                }).setNegativeButton("Back", (dialog, which) -> show(activity)).show();
     }
 
     private static void queue(Activity activity, String action) {
