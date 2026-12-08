@@ -1,0 +1,74 @@
+name: Android S25 APK
+on:
+  push:
+    branches: [s25-optimization]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-s25-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install build tools
+        run: python -m pip install 'cmake>=3.29,<4' ninja
+      - name: Install Android SDK and NDK
+        run: |
+          set -eo pipefail
+          sdk="$(cygpath -u "$ANDROID_HOME")"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager.bat"
+          test -f "$manager"
+          "$manager" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865" "platform-tools"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$(cygpath -u "$JAVA_HOME")" >> "$GITHUB_ENV"
+      - name: Initialize pinned dependencies
+        run: |
+          python tools/setup_repo.py
+          python tools/setup_repo.py --check
+      - name: Build driver proxy
+        run: bash os/android/scripts/build_driver_proxy.sh
+      - name: Build native engine
+        run: STRIP=1 BUILD_TYPE=Release bash os/android/scripts/build_native.sh 2
+      - name: Package debug APK
+        run: |
+          rm -f os/android/app/build/outputs/apk/debug/app-debug.apk
+          bash os/android/scripts/build_apk.sh
+      - name: Verify APK contents
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          p = Path("os/android/app/build/outputs/apk/debug/app-debug.apk")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              for name in ("libmain.so", "libvulkan.so", "librexruntime.so", "libSDL3.so", "libc++_shared.so"):
+                  assert "lib/arm64-v8a/" + name in z.namelist(), name
+          print(p, p.stat().st_size)
+          PY
+          sha256sum os/android/app/build/outputs/apk/debug/app-debug.apk > apk-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LibertyRecomp-S25-debug
+          path: |
+            os/android/app/build/outputs/apk/debug/app-debug.apk
+            apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
