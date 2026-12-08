@@ -267,6 +267,12 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams perfParams = new LinearLayout.LayoutParams(dp(260), dp(44));
         perfParams.topMargin = dp(10);
         left.addView(perfTest, perfParams);
+        android.widget.CheckBox chaos = new android.widget.CheckBox(this);
+        chaos.setText("Liberty Chaos (experimental)");
+        chaos.setTextColor(color(R.color.picker_text));
+        chaos.setChecked(perfTestPreferences().getBoolean("chaos_menu", false));
+        chaos.setOnCheckedChangeListener((v, checked) -> perfTestPreferences().edit().putBoolean("chaos_menu", checked).apply());
+        left.addView(chaos, matchWrap(dp(4)));
 
         TextView debugNote = text("The debug log is saved to Android/data/" + getPackageName()
                 + "/files/" + DebugLog.DIRECTORY + "/. Attach the newest one when you open an issue "
@@ -1216,6 +1222,7 @@ public class LauncherActivity extends Activity {
                 Intent intent = new Intent(this, LibertyActivity.class);
                 if (debugLog) intent.putExtra(LibertyActivity.EXTRA_DEBUG_LOG, true);
                 android.content.SharedPreferences perf = perfTestPreferences();
+                intent.putExtra("chaos_menu", perf.getBoolean("chaos_menu", false));
                 intent.putExtra(LibertyActivity.EXTRA_SHADOWS_OFF, perf.getBoolean(PERF_SHADOWS_OFF, false));
                 intent.putExtra(LibertyActivity.EXTRA_HALF_DRAW_DISTANCE,
                         perf.getBoolean(PERF_HALF_DRAW_DISTANCE, false));
