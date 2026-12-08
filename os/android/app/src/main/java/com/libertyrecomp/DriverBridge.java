@@ -62,6 +62,19 @@ final class DriverBridge {
 
     private DriverBridge() {}
 
+    /** Conservative device-specific default; explicit user selections still win. */
+    static boolean isGalaxyS25Family() {
+        return "samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER)
+                && android.os.Build.MODEL != null
+                && (android.os.Build.MODEL.startsWith("SM-S931")
+                    || android.os.Build.MODEL.startsWith("SM-S936")
+                    || android.os.Build.MODEL.startsWith("SM-S938"));
+    }
+
+    static String defaultMode() {
+        return isGalaxyS25Family() ? SYSTEM : TURNIP;
+    }
+
     static native String nativeInit(String nativeLibraryDir, String internalDriverDir,
                                     String driverFilename, boolean custom,
                                     boolean allowSystemFallback);
@@ -95,12 +108,12 @@ final class DriverBridge {
                 custom = true;
                 Log.i(TAG, "custom driver " + name + " library=" + library);
             } catch (IOException | RuntimeException e) {
-                Log.e(TAG, "custom driver unusable, using the bundled Turnip", e);
-                mode = TURNIP;
-                custom = true;
+                Log.e(TAG, "custom driver unusable, using device default", e);
+                mode = defaultMode();
+                custom = TURNIP.equals(mode);
             }
         }
-        if (custom && LIBRARY.equals(library)) {
+        if (custom && TURNIP.equals(mode)) {
             try {
                 driverDir = prepareBundle(context);
             } catch (IOException | RuntimeException e) {

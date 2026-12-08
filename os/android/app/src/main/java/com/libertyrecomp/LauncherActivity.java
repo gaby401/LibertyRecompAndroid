@@ -798,7 +798,7 @@ public class LauncherActivity extends Activity {
             }
         }
         int index = mDriverModes.indexOf(current);
-        if (index < 0) index = 0;
+        if (index < 0) index = mDriverModes.indexOf(DriverBridge.defaultMode());
         mDrivers.check(index + 1);
         mDrivers.setOnCheckedChangeListener((group, id) -> onDriverChecked(id));
         updateDriverNote(index);
@@ -842,13 +842,13 @@ public class LauncherActivity extends Activity {
 
     private String currentDriverMode() {
         String line = readFirstLine(new File(mDataRoot, "driver.txt"));
-        if (line == null) return DriverBridge.TURNIP;
+        if (line == null) return DriverBridge.defaultMode();
         String lower = line.toLowerCase(Locale.ROOT);
         if (lower.equals(DriverBridge.SYSTEM)) return DriverBridge.SYSTEM;
         if (lower.startsWith(DriverBridge.CUSTOM_PREFIX)) {
             return DriverBridge.CUSTOM_PREFIX + line.substring(DriverBridge.CUSTOM_PREFIX.length()).trim();
         }
-        return DriverBridge.TURNIP;
+        return lower.equals(DriverBridge.TURNIP) ? DriverBridge.TURNIP : DriverBridge.defaultMode();
     }
 
     private void writeDriverMode(String mode) {
@@ -867,9 +867,9 @@ public class LauncherActivity extends Activity {
         if (!mode.startsWith(DriverBridge.CUSTOM_PREFIX)) return;
         File dir = new File(customRoot(), mode.substring(DriverBridge.CUSTOM_PREFIX.length()));
         deleteRecursively(dir);
-        writeDriverMode(DriverBridge.TURNIP);
+        writeDriverMode(DriverBridge.defaultMode());
         refreshDrivers();
-        toast("Driver removed. Using the bundled Turnip.");
+        toast("Driver removed. Using the device default.");
     }
 
     @SuppressWarnings("deprecation")
@@ -1085,7 +1085,7 @@ public class LauncherActivity extends Activity {
         android.widget.CheckBox thermalGuard = styledCheck("Thermal guard",
                 "Lowers the draw distance before the device starts throttling and restores it "
                         + "after it has cooled down.",
-                perf.getBoolean(PERF_THERMAL_GUARD, false));
+                perf.getBoolean(PERF_THERMAL_GUARD, DriverBridge.isGalaxyS25Family()));
         panel.addView(thermalGuard, matchWrap(dp(4)));
         android.widget.CheckBox safeMode = styledCheck("Safe mode (for bug reports)",
                 "Turns off the port's speed shortcuts and gameplay tweaks. Slower. If a bug is "
@@ -1222,7 +1222,7 @@ public class LauncherActivity extends Activity {
                 intent.putExtra(LibertyActivity.EXTRA_GPU_TURBO, perf.getBoolean(PERF_GPU_TURBO, false));
                 intent.putExtra(LibertyActivity.EXTRA_SUSTAINED, perf.getBoolean(PERF_SUSTAINED, false));
                 intent.putExtra(LibertyActivity.EXTRA_THERMAL_GUARD,
-                        perf.getBoolean(PERF_THERMAL_GUARD, false));
+                        perf.getBoolean(PERF_THERMAL_GUARD, DriverBridge.isGalaxyS25Family()));
                 intent.putExtra(LibertyActivity.EXTRA_SAFE_MODE, perf.getBoolean(PERF_SAFE_MODE, false));
                 intent.putExtra(LibertyActivity.EXTRA_WATER_REFLECTION_INTERVAL,
                         perf.getInt(PERF_WATER_REFLECTIONS, 1));

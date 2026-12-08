@@ -61,7 +61,7 @@ public class LibertyActivity extends SDLActivity {
     private static final String SURFACE_ARGUMENT = "--android_surface=";
     private int mSurfaceWidth;
     private int mSurfaceHeight;
-    private String mDriverMode = DriverBridge.TURNIP;
+    private String mDriverMode = DriverBridge.defaultMode();
     /** driver.txt as found, for the launch report. */
     private String mDriverText;
     private File mDataRoot;
@@ -161,6 +161,26 @@ public class LibertyActivity extends SDLActivity {
                 .append(mDriverText == null ? "(none)" : "\"" + mDriverText + "\"")
                 .append(" -> ").append(mDriverMode).append('\n');
         report.append("driver status: ").append(driverStatus).append('\n');
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null) {
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            report.append("system memory MiB: total=").append(mi.totalMem / 1048576L)
+                    .append(" available=").append(mi.availMem / 1048576L)
+                    .append(" threshold=").append(mi.threshold / 1048576L)
+                    .append(" lowMemory=").append(mi.lowMemory).append('\n');
+        }
+        report.append("process PSS KiB: ").append(android.os.Debug.getPss()).append('\n');
+        report.append("effective graphics arguments:").append('\n');
+        for (String arg : mArguments) {
+            if (arg.startsWith("--audio_maxqframes") || arg.startsWith("--audio_low_latency")
+                    || arg.startsWith("--gta4_native_texture_memory_limit_mb")
+                    || arg.startsWith("--gta4_native_max_queued_frames")
+                    || arg.startsWith("--gta4_output_height_cap")
+                    || arg.startsWith("--android_thermal_guard")) {
+                report.append("  ").append(arg).append('\n');
+            }
+        }
         if (mDebugLog) {
             report.append("debug log: ")
                     .append(mDebugLogFile != null ? mDebugLogFile.getAbsolutePath() : "could not start")
@@ -244,6 +264,26 @@ public class LibertyActivity extends SDLActivity {
         arguments.add("--gta4_native_environment_reflection_interval=" + environment);
     }
 
+    /** Conservative experimental texture and queue limits; no on-disk edits. */
+    private void applyS25MemoryDefaults(List<String> arguments) {
+        if (!DriverBridge.isGalaxyS25Family()) return;
+        if (arguments.stream().noneMatch(a -> a.startsWith("--audio_maxqframes"))) {
+            arguments.add("--audio_maxqframes=48");
+        }
+        if (arguments.stream().noneMatch(a -> a.startsWith("--audio_low_latency"))) {
+            arguments.add("--audio_low_latency=false");
+        }
+        if (arguments.stream().noneMatch(a -> a.startsWith("--gta4_native_texture_memory_limit_mb"))) {
+            arguments.add("--gta4_native_texture_memory_limit_mb=1024");
+        }
+        // Replace the upstream stock three-frame setting; other values remain user choices.
+        arguments.replaceAll(a -> a.equals("--gta4_native_max_queued_frames=3")
+                ? "--gta4_native_max_queued_frames=2" : a);
+        if (arguments.stream().noneMatch(a -> a.startsWith("--gta4_native_max_queued_frames"))) {
+            arguments.add("--gta4_native_max_queued_frames=2");
+        }
+    }
+
     private void prepareEnvironment() {
         File external = getExternalFilesDir(null);
         File dataRoot = external != null ? external : getFilesDir();
@@ -260,7 +300,7 @@ public class LibertyActivity extends SDLActivity {
         // Turnip's GMEM (tiled) mode loses ~15% on this renderer's many small
         // passes and resolves; direct system-memory rendering is faster on the
         // Adreno 650. env.txt may override it.
-        setenv("TU_DEBUG", "sysmem");
+        if (!DriverBridge.isGalaxyS25Family()) setenv("TU_DEBUG", "sysmem");
         applyEnvironmentFile(new File(dataRoot, "env.txt"));
         File argsFile = new File(dataRoot, "args.txt");
         if (!argsFile.isFile()) {
@@ -286,6 +326,7 @@ public class LibertyActivity extends SDLActivity {
         // "Play (Debug Log)" from the launcher: the runtime logs at info level
         // and the whole process log is recorded into files/debug_logs/.
         applyPerformanceTestArguments(arguments);
+        applyS25MemoryDefaults(arguments);
         mDebugLog = getIntent() != null && getIntent().getBooleanExtra(EXTRA_DEBUG_LOG, false);
         if (mDebugLog) {
             arguments.removeIf(a -> a.startsWith("--diagnostics") || a.startsWith("--log_level"));
@@ -321,8 +362,10 @@ public class LibertyActivity extends SDLActivity {
                     + driver.substring(DriverBridge.CUSTOM_PREFIX.length()).trim();
         } else if (lower.equals(DriverBridge.SYSTEM)) {
             mDriverMode = DriverBridge.SYSTEM;
-        } else if (!lower.isEmpty() && !lower.equals(DriverBridge.TURNIP)) {
-            Log.w(TAG, "unknown driver.txt value \"" + driver + "\", using Turnip");
+        } else if (lower.equals(DriverBridge.TURNIP)) {
+            mDriverMode = DriverBridge.TURNIP;
+        } else if (!lower.isEmpty()) {
+            Log.w(TAG, "unknown driver.txt value \"" + driver + "\", using device default");
         }
         Log.i(TAG, "data=" + dataRoot + " resources=" + resources
                 + " args=" + mArguments.length + " driver=" + mDriverMode);
